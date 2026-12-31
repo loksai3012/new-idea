@@ -1,0 +1,37 @@
+name: DispatchLab CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: dispatchlab
+          POSTGRES_USER: dispatchlab
+          POSTGRES_PASSWORD: dispatchlab
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U dispatchlab -d dispatchlab"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DISPATCHLAB_DATABASE_URL: postgresql+psycopg://dispatchlab:dispatchlab@localhost:5432/dispatchlab
+      DISPATCHLAB_API_KEY: test-api-key
+      DISPATCHLAB_DEV_DESTINATION_HOSTS: localhost,127.0.0.1,simulator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements-dev.txt
+      - run: alembic upgrade head
+      - run: ruff check app dashboard simulator client examples tests
+      - run: pytest -q --cov=app --cov=app/workers --cov-report=term-missing

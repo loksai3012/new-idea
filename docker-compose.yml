@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: dispatchlab
+      POSTGRES_USER: dispatchlab
+      POSTGRES_PASSWORD: dispatchlab
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dispatchlab -d dispatchlab"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    environment:
+      DISPATCHLAB_DATABASE_URL: postgresql+psycopg://dispatchlab:dispatchlab@postgres:5432/dispatchlab
+      DISPATCHLAB_API_KEY: ${DISPATCHLAB_API_KEY:-change-me-local-api-key}
+      DISPATCHLAB_SECRET_ENCRYPTION_KEY: ${DISPATCHLAB_SECRET_ENCRYPTION_KEY:-}
+      DISPATCHLAB_ALLOW_INSECURE_DEV_URLS: "true"
+      DISPATCHLAB_DEV_DESTINATION_HOSTS: "simulator,localhost,127.0.0.1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.workers"]
+    environment:
+      DISPATCHLAB_DATABASE_URL: postgresql+psycopg://dispatchlab:dispatchlab@postgres:5432/dispatchlab
+      DISPATCHLAB_API_KEY: ${DISPATCHLAB_API_KEY:-change-me-local-api-key}
+      DISPATCHLAB_SECRET_ENCRYPTION_KEY: ${DISPATCHLAB_SECRET_ENCRYPTION_KEY:-}
+      DISPATCHLAB_ALLOW_INSECURE_DEV_URLS: "true"
+      DISPATCHLAB_DEV_DESTINATION_HOSTS: "simulator,localhost,127.0.0.1"
+      DISPATCHLAB_WORKER_COUNT: "4"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  simulator:
+    build: .
+    command: ["uvicorn", "simulator.app:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "8001:8001"
+
+  dashboard:
+    build: .
+    command: ["streamlit", "run", "dashboard/app.py", "--server.address", "0.0.0.0", "--server.port", "8501"]
+    environment:
+      DISPATCHLAB_API_URL: http://api:8000
+      DISPATCHLAB_SIMULATOR_URL: http://simulator:8001
+      DISPATCHLAB_API_KEY: ${DISPATCHLAB_API_KEY:-change-me-local-api-key}
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "8501:8501"
+
+volumes:
+  postgres_data:
